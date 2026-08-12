@@ -26,7 +26,10 @@ export const AGENT_NAMES = [
   'openclaw',
   'aider',
   'grok',
-  'devin'
+  'devin',
+  // Why: Qoder is a gemini-cli derivative that reuses Gemini's OSC status glyphs,
+  // so its name token must be matchable to win over the glyph heuristic.
+  'qoder'
 ]
 
 // Why: Windows agent titles can surface launcher process names such as

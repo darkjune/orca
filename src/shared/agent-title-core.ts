@@ -53,6 +53,11 @@ export const BRAILLE_SPINNER_RE = /[\u2800-\u28ff]/g
 export const QUARTER_CIRCLE_SPINNER_RE = /[\u25d0-\u25d3]/g
 
 export function isGeminiTerminalTitle(title: string): boolean {
+  // Why: Qoder derives from gemini-cli and emits the same ◇/✦ status glyphs, so
+  // its name token is stronger evidence than the shared glyphs and must veto them.
+  if (titleHasAgentName(title, 'qoder')) {
+    return false
+  }
   // Why: Gemini OSC glyphs are stronger evidence than any cwd/session text.
   if (
     title.includes(GEMINI_PERMISSION) ||

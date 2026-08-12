@@ -65,6 +65,11 @@ export function getAgentLabel(title: string): string | null {
   if (isGeminiTerminalTitle(title)) {
     return 'Gemini CLI'
   }
+  // Why: Qoder titles carry Gemini's status glyphs; the veto in
+  // isGeminiTerminalTitle routes them here via the name token.
+  if (titleHasAgentName(title, 'qoder')) {
+    return 'Qoder'
+  }
   // Why: Pi-compatible synthetic titles can carry braille spinners, which the
   // generic agent-title heuristics would otherwise claim first.
   const piCompatibleSyntheticAgentLabel = getPiCompatibleSyntheticAgentLabel(title)

@@ -34,6 +34,11 @@ export function containsBrailleSpinner(title: string): boolean {
 }
 
 export function isGeminiTerminalTitle(title: string): boolean {
+  // Why: Qoder derives from gemini-cli and emits the same ◇/✦ status glyphs, so
+  // its name token is stronger evidence than the shared glyphs and must veto them.
+  if (titleHasAgentName(title, 'qoder')) {
+    return false
+  }
   // Why: Gemini OSC glyphs are stronger evidence than any cwd/session text.
   if (
     title.includes(GEMINI_PERMISSION) ||
@@ -141,6 +146,11 @@ export function getAgentLabel(title: string): string | null {
   if (isGeminiTerminalTitle(title)) {
     return 'Gemini CLI'
   }
+  // Why: Qoder titles carry Gemini's status glyphs; the veto in
+  // isGeminiTerminalTitle routes them here via the name token.
+  if (titleHasAgentName(title, 'qoder')) {
+    return 'Qoder'
+  }
   // Why: Pi-compatible synthetic titles can carry braille spinners, which the
   // generic agent-title heuristics would otherwise claim first.
   const piCompatibleSyntheticAgentLabel = getPiCompatibleSyntheticAgentLabel(title)
@@ -215,6 +225,7 @@ const TITLE_LABEL_TO_AGENT: Partial<Record<string, TuiAgent>> = {
   OpenClaude: 'openclaude',
   Codex: 'codex',
   'Gemini CLI': 'gemini',
+  Qoder: 'qoder',
   'GitHub Copilot': 'copilot',
   Grok: 'grok',
   Devin: 'devin',
