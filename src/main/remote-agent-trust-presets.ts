@@ -26,6 +26,8 @@ export async function markRemoteAgentWorkspaceTrusted(args: {
     await markRemoteCursorWorkspaceTrusted(fsProvider, home, workspacePath)
   } else if (args.preset === 'copilot') {
     await markRemoteCopilotFolderTrusted(fsProvider, home, workspacePath)
+  } else if (args.preset === 'qoder') {
+    await markRemoteQoderFolderTrusted(fsProvider, home, workspacePath)
   }
 }
 
@@ -143,6 +145,46 @@ async function markRemoteCopilotFolderTrusted(
     return
   }
   config.trustedFolders = [...existing.filter((entry) => typeof entry === 'string'), workspacePath]
+  await fsProvider.createDir(configDir)
+  await fsProvider.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`)
+}
+
+// Why: mirrors the local preset — qodercli reads `permissions.trustDirectories`
+// from ~/.qoder/settings.json before showing its first-launch trust menu.
+async function markRemoteQoderFolderTrusted(
+  fsProvider: IFilesystemProvider,
+  remoteHome: string,
+  workspacePath: string
+): Promise<void> {
+  const configDir = `${remoteHome}/.qoder`
+  const configPath = `${configDir}/settings.json`
+  const raw = await readRemoteTextFile(fsProvider, configPath)
+  let config: Record<string, unknown> = {}
+  if (raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        config = parsed as Record<string, unknown>
+      }
+    } catch {
+      return
+    }
+  }
+  const permissions =
+    config.permissions && typeof config.permissions === 'object'
+      ? (config.permissions as Record<string, unknown>)
+      : {}
+  const existing = Array.isArray(permissions.trustDirectories)
+    ? (permissions.trustDirectories as unknown[])
+    : []
+  if (existing.includes(workspacePath)) {
+    return
+  }
+  permissions.trustDirectories = [
+    ...existing.filter((entry) => typeof entry === 'string'),
+    workspacePath
+  ]
+  config.permissions = permissions
   await fsProvider.createDir(configDir)
   await fsProvider.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`)
 }

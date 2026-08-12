@@ -5,7 +5,7 @@ import { writeFileAtomically } from './codex-accounts/fs-utils'
 import { getOrcaManagedCodexHomePath } from './codex/codex-home-paths'
 import { upsertProjectTrustLevel } from './codex/config-toml-trust'
 
-export type AgentTrustPreset = 'cursor' | 'copilot' | 'codex'
+export type AgentTrustPreset = 'cursor' | 'copilot' | 'codex' | 'qoder'
 
 /**
  * Pre-mark a workspace as trusted for cursor-agent, GitHub Copilot CLI, or
@@ -115,6 +115,52 @@ export function markCodexProjectTrusted(workspacePath: string): void {
   // Why: Orca-launched Codex runs with an Orca-owned CODEX_HOME, so the trust
   // preset must also update the runtime config Codex will actually read.
   upsertProjectTrustLevel(join(getOrcaManagedCodexHomePath(), 'config.toml'), absPath, 'trusted')
+}
+
+/**
+ * Qoder CLI keeps trusted folders in ~/.qoder/settings.json under
+ * `permissions.trustDirectories` — accepting its "Do you trust the files in
+ * this folder?" menu appends the cwd there (verified against qodercli 1.1.19:
+ * pre-writing the entry makes first launch skip the menu entirely).
+ *
+ * Appends in-place so unrelated settings keys survive untouched.
+ */
+export function markQoderFolderTrusted(workspacePath: string): void {
+  const absPath = canonicalize(workspacePath)
+  const configDir = join(homedir(), '.qoder')
+  const configPath = join(configDir, 'settings.json')
+  let config: Record<string, unknown> = {}
+  try {
+    if (existsSync(configPath)) {
+      const parsed = JSON.parse(readFileSync(configPath, 'utf-8'))
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        config = parsed as Record<string, unknown>
+      }
+    }
+  } catch {
+    // Why: a corrupted settings.json is the user's to fix — refuse to
+    // overwrite it from this side-effect path.
+    return
+  }
+  const permissions =
+    config.permissions && typeof config.permissions === 'object'
+      ? (config.permissions as Record<string, unknown>)
+      : {}
+  const existing = Array.isArray(permissions.trustDirectories)
+    ? (permissions.trustDirectories as unknown[])
+    : []
+  if (existing.some((entry) => typeof entry === 'string' && canonicalize(entry) === absPath)) {
+    return
+  }
+  permissions.trustDirectories = [
+    ...existing.filter((entry) => typeof entry === 'string'),
+    absPath
+  ]
+  config.permissions = permissions
+  if (!existsSync(configDir)) {
+    mkdirSync(configDir, { recursive: true })
+  }
+  writeFileAtomically(configPath, `${JSON.stringify(config, null, 2)}\n`)
 }
 
 function resolveCodexProjectTrustRoot(workspacePath: string): string {

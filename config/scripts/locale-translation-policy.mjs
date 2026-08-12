@@ -65,6 +65,7 @@ export const NEVER_TRANSLATE_VALUES = new Set([
   'Orca',
   'Pi',
   'PostHog',
+  'Qoder',
   'Qwen Code',
   'Rovo Dev',
   'Markdown',

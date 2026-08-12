@@ -39,6 +39,7 @@ export type WellKnownAgentType =
   | 'devin'
   | 'ante'
   | 'trae'
+  | 'qoder'
   | 'unknown'
 export type AgentType = WellKnownAgentType | (string & {})
 

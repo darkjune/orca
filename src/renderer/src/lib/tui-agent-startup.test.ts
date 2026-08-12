@@ -64,6 +64,24 @@ describe('buildAgentStartupPlan', () => {
     })
   })
 
+  it('uses Qoder interactive prompt mode with the qodercli binary', () => {
+    // Why: a positional prompt runs qodercli headless and exits — --prompt-interactive stays in the TUI.
+    expect(
+      buildAgentStartupPlan({
+        agent: 'qoder',
+        prompt: 'Investigate this regression',
+        cmdOverrides: {},
+        platform: 'darwin'
+      })
+    ).toEqual({
+      agent: 'qoder',
+      launchCommand: "qodercli --prompt-interactive 'Investigate this regression'",
+      expectedProcess: 'qodercli',
+      followupPrompt: null,
+      launchConfig: emptyLaunchConfig('qodercli')
+    })
+  })
+
   it('launches aider first and injects the draft prompt after startup', () => {
     expect(
       buildAgentStartupPlan({

@@ -146,6 +146,33 @@ describe('agent process recognition', () => {
     expect(recognizeAgentProcess('trae-agent')).toBeNull()
   })
 
+  it('recognizes Qoder by its qodercli binary', () => {
+    expect(recognizeAgentProcess('qodercli')).toEqual({
+      agent: 'qoder',
+      processName: 'qodercli'
+    })
+    expect(recognizeAgentProcess('/Users/dev/.local/bin/qodercli')).toEqual({
+      agent: 'qoder',
+      processName: 'qodercli'
+    })
+    expect(isExpectedAgentProcess('/Users/dev/.local/bin/qodercli', 'qodercli')).toBe(true)
+    expect(isRecognizedAgentType('qodercli')).toBe(true)
+  })
+
+  it('does not recognize Qoder headless one-shot commands as interactive agents', () => {
+    expect(recognizeAgentProcessFromCommandLine('qodercli -p "summarize this diff"')).toBeNull()
+    expect(recognizeAgentProcessFromCommandLine('qodercli --print "review this"')).toBeNull()
+    expect(
+      recognizeAgentProcessFromCommandLine('qodercli --output-format json "review this"')
+    ).toBeNull()
+    expect(
+      recognizeAgentProcessFromCommandLine('qodercli --prompt-interactive "keep the TUI"')
+    ).toEqual({
+      agent: 'qoder',
+      processName: 'qodercli'
+    })
+  })
+
   it('does not recognize Trae headless one-shot commands as interactive agents', () => {
     expect(recognizeAgentProcessFromCommandLine('traecli -p "summarize this diff"')).toBeNull()
     expect(recognizeAgentProcessFromCommandLine('traecli --print "review this"')).toBeNull()

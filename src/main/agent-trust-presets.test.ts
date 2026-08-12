@@ -38,8 +38,12 @@ vi.mock('node:os', async () => {
   }
 })
 
-const { markCodexProjectTrusted, markCopilotFolderTrusted, markCursorWorkspaceTrusted } =
-  await import('./agent-trust-presets')
+const {
+  markCodexProjectTrusted,
+  markCopilotFolderTrusted,
+  markCursorWorkspaceTrusted,
+  markQoderFolderTrusted
+} = await import('./agent-trust-presets')
 
 beforeEach(() => {
   testState.fakeHomeDir = mkdtempSync(join(tmpdir(), 'orca-trust-presets-'))
@@ -130,6 +134,60 @@ describe('markCopilotFolderTrusted', () => {
       )
       expect(parsed.firstLaunchAt).toBe('2026-01-01T00:00:00.000Z')
       expect(parsed.trustedFolders).toHaveLength(1)
+    } finally {
+      rmSync(workspace, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('markQoderFolderTrusted', () => {
+  it('appends the workspace to permissions.trustDirectories in ~/.qoder/settings.json', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'orca-qoder-ws-'))
+    try {
+      markQoderFolderTrusted(workspace)
+      const configPath = join(testState.fakeHomeDir, '.qoder', 'settings.json')
+      expect(existsSync(configPath)).toBe(true)
+      const parsed = JSON.parse(readFileSync(configPath, 'utf-8'))
+      expect(Array.isArray(parsed.permissions?.trustDirectories)).toBe(true)
+      expect(parsed.permissions.trustDirectories).toHaveLength(1)
+      expect(typeof parsed.permissions.trustDirectories[0]).toBe('string')
+    } finally {
+      rmSync(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('preserves existing settings keys and dedups already-trusted folders', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'orca-qoder-ws-'))
+    const realpath = realpathSync(workspace)
+    try {
+      mkdirSync(join(testState.fakeHomeDir, '.qoder'), { recursive: true })
+      writeFileSync(
+        join(testState.fakeHomeDir, '.qoder', 'settings.json'),
+        JSON.stringify({
+          enabledPlugins: { 'superpowers@qoder-marketplace': true },
+          permissions: { additionalDirectories: [], trustDirectories: [realpath] }
+        })
+      )
+      markQoderFolderTrusted(workspace)
+      const parsed = JSON.parse(
+        readFileSync(join(testState.fakeHomeDir, '.qoder', 'settings.json'), 'utf-8')
+      )
+      expect(parsed.enabledPlugins).toEqual({ 'superpowers@qoder-marketplace': true })
+      expect(parsed.permissions.trustDirectories).toHaveLength(1)
+    } finally {
+      rmSync(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses to touch a corrupted settings.json', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'orca-qoder-ws-'))
+    try {
+      mkdirSync(join(testState.fakeHomeDir, '.qoder'), { recursive: true })
+      writeFileSync(join(testState.fakeHomeDir, '.qoder', 'settings.json'), '{not json')
+      markQoderFolderTrusted(workspace)
+      expect(readFileSync(join(testState.fakeHomeDir, '.qoder', 'settings.json'), 'utf-8')).toBe(
+        '{not json'
+      )
     } finally {
       rmSync(workspace, { recursive: true, force: true })
     }
