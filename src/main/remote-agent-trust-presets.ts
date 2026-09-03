@@ -25,7 +25,15 @@ export async function markRemoteAgentWorkspaceTrusted(args: {
     return
   }
 
-  const workspacePath = await canonicalizeRemoteWorkspacePath(fsProvider, args.workspacePath)
+  const canonicalWorkspacePath = await canonicalizeRemoteWorkspacePath(
+    fsProvider,
+    args.workspacePath
+  )
+  const workspacePath =
+    canonicalWorkspacePath ?? (args.preset === 'qoder' ? null : args.workspacePath)
+  if (!workspacePath) {
+    return
+  }
   if (args.preset === 'codex') {
     await markRemoteCodexProjectTrusted(fsProvider, home, workspacePath)
   } else if (args.preset === 'cursor') {
@@ -63,12 +71,16 @@ function hasRemotePathControlCharacter(value: string): boolean {
 async function canonicalizeRemoteWorkspacePath(
   fsProvider: IFilesystemProvider,
   workspacePath: string
-): Promise<string> {
+): Promise<string | null> {
   try {
     return await fsProvider.realpath(workspacePath)
   } catch {
-    return workspacePath
+    return null
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 async function readRemoteTextFile(
@@ -180,20 +192,22 @@ async function markRemoteQoderFolderTrusted(
   if (raw.trim()) {
     try {
       const parsed = JSON.parse(raw)
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        config = parsed as Record<string, unknown>
+      if (!isRecord(parsed)) {
+        return
       }
+      config = parsed
     } catch {
       return
     }
   }
-  const permissions =
-    config.permissions && typeof config.permissions === 'object'
-      ? (config.permissions as Record<string, unknown>)
-      : {}
-  const existing = Array.isArray(permissions.trustDirectories)
-    ? (permissions.trustDirectories as unknown[])
-    : []
+  if ('permissions' in config && !isRecord(config.permissions)) {
+    return
+  }
+  const permissions = isRecord(config.permissions) ? config.permissions : {}
+  if ('trustDirectories' in permissions && !Array.isArray(permissions.trustDirectories)) {
+    return
+  }
+  const existing = Array.isArray(permissions.trustDirectories) ? permissions.trustDirectories : []
   if (existing.includes(workspacePath)) {
     return
   }

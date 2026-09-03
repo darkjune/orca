@@ -126,36 +126,38 @@ export function markCodexProjectTrusted(workspacePath: string): void {
  * Appends in-place so unrelated settings keys survive untouched.
  */
 export function markQoderFolderTrusted(workspacePath: string): void {
-  const absPath = canonicalize(workspacePath)
+  const absPath = canonicalizeQoderWorkspacePath(workspacePath)
+  if (!absPath) {
+    return
+  }
   const configDir = join(homedir(), '.qoder')
   const configPath = join(configDir, 'settings.json')
   let config: Record<string, unknown> = {}
   try {
     if (existsSync(configPath)) {
       const parsed = JSON.parse(readFileSync(configPath, 'utf-8'))
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        config = parsed as Record<string, unknown>
+      if (!isRecord(parsed)) {
+        return
       }
+      config = parsed
     }
   } catch {
     // Why: a corrupted settings.json is the user's to fix — refuse to
     // overwrite it from this side-effect path.
     return
   }
-  const permissions =
-    config.permissions && typeof config.permissions === 'object'
-      ? (config.permissions as Record<string, unknown>)
-      : {}
-  const existing = Array.isArray(permissions.trustDirectories)
-    ? (permissions.trustDirectories as unknown[])
-    : []
+  if ('permissions' in config && !isRecord(config.permissions)) {
+    return
+  }
+  const permissions = isRecord(config.permissions) ? config.permissions : {}
+  if ('trustDirectories' in permissions && !Array.isArray(permissions.trustDirectories)) {
+    return
+  }
+  const existing = Array.isArray(permissions.trustDirectories) ? permissions.trustDirectories : []
   if (existing.some((entry) => typeof entry === 'string' && canonicalize(entry) === absPath)) {
     return
   }
-  permissions.trustDirectories = [
-    ...existing.filter((entry) => typeof entry === 'string'),
-    absPath
-  ]
+  permissions.trustDirectories = [...existing.filter((entry) => typeof entry === 'string'), absPath]
   config.permissions = permissions
   if (!existsSync(configDir)) {
     mkdirSync(configDir, { recursive: true })
@@ -212,6 +214,18 @@ function canonicalize(p: string): string {
     // Fall through to the raw input.
   }
   return p
+}
+
+function canonicalizeQoderWorkspacePath(workspacePath: string): string | null {
+  try {
+    return realpathSync.native(workspacePath)
+  } catch {
+    return null
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 function cursorWorkspaceSlug(absPath: string): string {

@@ -177,6 +177,48 @@ describe('markRemoteAgentWorkspaceTrusted', () => {
     })
   })
 
+  it('does not write Qoder trust when remote workspace canonicalization fails', async () => {
+    const fsProvider = makeFsProvider({
+      realpath: vi.fn(async () => {
+        throw new Error('realpath failed')
+      })
+    })
+    mocks.getSshFilesystemProvider.mockReturnValue(fsProvider)
+
+    await markRemoteAgentWorkspaceTrusted({
+      preset: 'qoder',
+      connectionId: 'ssh-1',
+      workspacePath: '/repo/worktree'
+    })
+
+    expect(fsProvider.createDir).not.toHaveBeenCalled()
+    expect(fsProvider.writeFile).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['an array root', '[]'],
+    ['a primitive root', '"unexpected"'],
+    ['a non-object permissions value', JSON.stringify({ permissions: [] })],
+    [
+      'a non-array trustDirectories value',
+      JSON.stringify({ permissions: { trustDirectories: 'unexpected' } })
+    ]
+  ])('does not overwrite remote Qoder settings with %s', async (_description, content) => {
+    const fsProvider = makeFsProvider({
+      readFile: vi.fn(async () => ({ content, isBinary: false }))
+    })
+    mocks.getSshFilesystemProvider.mockReturnValue(fsProvider)
+
+    await markRemoteAgentWorkspaceTrusted({
+      preset: 'qoder',
+      connectionId: 'ssh-1',
+      workspacePath: '/repo/worktree'
+    })
+
+    expect(fsProvider.createDir).not.toHaveBeenCalled()
+    expect(fsProvider.writeFile).not.toHaveBeenCalled()
+  })
+
   it('does not overwrite Qoder settings when the remote read is denied', async () => {
     const accessDenied = Object.assign(new Error('permission denied'), { code: 'EACCES' })
     const fsProvider = makeFsProvider({

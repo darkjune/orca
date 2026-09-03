@@ -192,6 +192,37 @@ describe('markQoderFolderTrusted', () => {
       rmSync(workspace, { recursive: true, force: true })
     }
   })
+
+  it('does not write trust when the workspace realpath cannot be resolved', () => {
+    const workspace = join(tmpdir(), 'orca-qoder-missing-workspace')
+
+    markQoderFolderTrusted(workspace)
+
+    expect(existsSync(join(testState.fakeHomeDir, '.qoder', 'settings.json'))).toBe(false)
+  })
+
+  it.each([
+    ['an array root', '[]'],
+    ['a primitive root', '"unexpected"'],
+    ['a non-object permissions value', JSON.stringify({ permissions: [] })],
+    [
+      'a non-array trustDirectories value',
+      JSON.stringify({ permissions: { trustDirectories: 'unexpected' } })
+    ]
+  ])('does not overwrite settings with %s', (_description, settings) => {
+    const workspace = mkdtempSync(join(tmpdir(), 'orca-qoder-ws-'))
+    const configPath = join(testState.fakeHomeDir, '.qoder', 'settings.json')
+    try {
+      mkdirSync(join(testState.fakeHomeDir, '.qoder'), { recursive: true })
+      writeFileSync(configPath, settings)
+
+      markQoderFolderTrusted(workspace)
+
+      expect(readFileSync(configPath, 'utf-8')).toBe(settings)
+    } finally {
+      rmSync(workspace, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('markCodexProjectTrusted', () => {
