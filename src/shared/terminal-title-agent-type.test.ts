@@ -172,6 +172,11 @@ describe('Qoder title identity', () => {
     expect(getSharedAgentLabel('◇ Gemini CLI')).toBe('Gemini CLI')
     expect(resolveTerminalTitleAgentType('✦ refactor the parser | Working')).toBe('gemini')
   })
+
+  it('keeps Gemini frames as Gemini when task text mentions Qoder', () => {
+    expect(getSharedAgentLabel('✦ Implement Qoder CLI support')).toBe('Gemini CLI')
+    expect(resolveTerminalTitleAgentType('✦ Implement Qoder CLI support')).toBe('gemini')
+  })
 })
 
 // Why: this module carries its own isClaudeAgent copy parallel to agent-title-identity.ts;

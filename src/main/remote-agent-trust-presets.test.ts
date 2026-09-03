@@ -177,6 +177,47 @@ describe('markRemoteAgentWorkspaceTrusted', () => {
     })
   })
 
+  it('does not overwrite Qoder settings when the remote read is denied', async () => {
+    const accessDenied = Object.assign(new Error('permission denied'), { code: 'EACCES' })
+    const fsProvider = makeFsProvider({
+      readFile: vi.fn(async () => {
+        throw accessDenied
+      })
+    })
+    mocks.getSshFilesystemProvider.mockReturnValue(fsProvider)
+
+    await markRemoteAgentWorkspaceTrusted({
+      preset: 'qoder',
+      connectionId: 'ssh-1',
+      workspacePath: '/repo/worktree'
+    })
+
+    expect(fsProvider.createDir).not.toHaveBeenCalled()
+    expect(fsProvider.writeFile).not.toHaveBeenCalled()
+  })
+
+  it('creates Qoder settings when the remote settings file is absent', async () => {
+    const missing = Object.assign(new Error('not found'), { code: 'ENOENT' })
+    const fsProvider = makeFsProvider({
+      readFile: vi.fn(async () => {
+        throw missing
+      })
+    })
+    mocks.getSshFilesystemProvider.mockReturnValue(fsProvider)
+
+    await markRemoteAgentWorkspaceTrusted({
+      preset: 'qoder',
+      connectionId: 'ssh-1',
+      workspacePath: '/repo/worktree'
+    })
+
+    expect(fsProvider.createDir).toHaveBeenCalledWith('/home/u/.qoder')
+    expect(fsProvider.writeFile).toHaveBeenCalledWith(
+      '/home/u/.qoder/settings.json',
+      expect.any(String)
+    )
+  })
+
   it('does nothing when the SSH home cannot be resolved safely', async () => {
     const fsProvider = makeFsProvider()
     mocks.getActiveMultiplexer.mockReturnValue({

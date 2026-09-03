@@ -23,6 +23,18 @@ export const GEMINI_SILENT_WORKING = '\u23f2' // ⏲
 export const GEMINI_IDLE = '\u25c7' // ◇
 export const GEMINI_PERMISSION = '\u270b' // ✋
 
+// Why: Qoder reuses Gemini's status glyphs, but its controlled OSC title starts
+// with a status glyph followed by "Qoder CLI |". A Qoder token in a Gemini task
+// summary is content, not identity.
+export const QODER_TERMINAL_TITLE_RE = new RegExp(
+  String.raw`^\s*(?:${GEMINI_PERMISSION}|${GEMINI_WORKING}|${GEMINI_SILENT_WORKING}|${GEMINI_IDLE})\s+Qoder CLI\s*\|`,
+  'i'
+)
+
+export function isQoderTerminalTitle(title: string): boolean {
+  return QODER_TERMINAL_TITLE_RE.test(title)
+}
+
 const STRONG_IDLE_KEYWORDS = ['ready', 'idle', 'done'] as const
 const STRONG_WORKING_KEYWORDS = ['working', 'thinking', 'running'] as const
 
@@ -53,9 +65,9 @@ export const BRAILLE_SPINNER_RE = /[\u2800-\u28ff]/g
 export const QUARTER_CIRCLE_SPINNER_RE = /[\u25d0-\u25d3]/g
 
 export function isGeminiTerminalTitle(title: string): boolean {
-  // Why: Qoder derives from gemini-cli and emits the same ◇/✦ status glyphs, so
-  // its name token is stronger evidence than the shared glyphs and must veto them.
-  if (titleHasAgentName(title, 'qoder')) {
+  // Why: Qoder derives from gemini-cli and emits the same ◇/✦ status glyphs, but
+  // only Qoder's own OSC title frame is identity stronger than the shared glyphs.
+  if (isQoderTerminalTitle(title)) {
     return false
   }
   // Why: Gemini OSC glyphs are stronger evidence than any cwd/session text.

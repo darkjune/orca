@@ -8,6 +8,7 @@ import {
   isCursorAgentTitle,
   isGeminiTerminalTitle,
   isPiAgentTitle,
+  isQoderTerminalTitle,
   titleHasAgentName
 } from './agent-title-core'
 import { isOpenCodeNativeTitle } from './opencode-terminal-title'
@@ -65,9 +66,9 @@ export function getAgentLabel(title: string): string | null {
   if (isGeminiTerminalTitle(title)) {
     return 'Gemini CLI'
   }
-  // Why: Qoder titles carry Gemini's status glyphs; the veto in
-  // isGeminiTerminalTitle routes them here via the name token.
-  if (titleHasAgentName(title, 'qoder')) {
+  // Why: Qoder titles carry Gemini's status glyphs; its controlled OSC frame
+  // routes here after the Gemini detector yields to Qoder identity.
+  if (isQoderTerminalTitle(title)) {
     return 'Qoder'
   }
   // Why: Pi-compatible synthetic titles can carry braille spinners, which the

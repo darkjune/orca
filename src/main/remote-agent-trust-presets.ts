@@ -8,6 +8,12 @@ import {
   normalizeRuntimePathSeparators
 } from '../shared/cross-platform-path'
 
+function isRemoteFileNotFoundError(error: unknown): boolean {
+  return (
+    error instanceof Error && 'code' in error && (error as NodeJS.ErrnoException).code === 'ENOENT'
+  )
+}
+
 export async function markRemoteAgentWorkspaceTrusted(args: {
   preset: AgentTrustPreset
   connectionId: string
@@ -68,12 +74,14 @@ async function canonicalizeRemoteWorkspacePath(
 async function readRemoteTextFile(
   fsProvider: IFilesystemProvider,
   filePath: string
-): Promise<string> {
+): Promise<string | null> {
   try {
     const result = await fsProvider.readFile(filePath)
-    return result.isBinary ? '' : result.content
-  } catch {
-    return ''
+    return result.isBinary ? null : result.content
+  } catch (error) {
+    // Why: only a confirmed absent file may be initialized. Permission, transport,
+    // or read errors could conceal existing user configuration and must not be overwritten.
+    return isRemoteFileNotFoundError(error) ? '' : null
   }
 }
 
@@ -85,6 +93,9 @@ async function markRemoteCodexProjectTrusted(
   const codexDir = `${remoteHome}/.codex`
   const configPath = `${codexDir}/config.toml`
   const existing = await readRemoteTextFile(fsProvider, configPath)
+  if (existing === null) {
+    return
+  }
   const updated = upsertProjectTrustLevelInContent(existing, workspacePath, 'trusted', {
     // Why: workspacePath was resolved by the remote filesystem provider; local
     // realpath would canonicalize the wrong machine on SSH.
@@ -129,6 +140,9 @@ async function markRemoteCopilotFolderTrusted(
   const configDir = `${remoteHome}/.copilot`
   const configPath = `${configDir}/config.json`
   const raw = await readRemoteTextFile(fsProvider, configPath)
+  if (raw === null) {
+    return
+  }
   let config: Record<string, unknown> = {}
   if (raw.trim()) {
     try {
@@ -159,6 +173,9 @@ async function markRemoteQoderFolderTrusted(
   const configDir = `${remoteHome}/.qoder`
   const configPath = `${configDir}/settings.json`
   const raw = await readRemoteTextFile(fsProvider, configPath)
+  if (raw === null) {
+    return
+  }
   let config: Record<string, unknown> = {}
   if (raw.trim()) {
     try {
