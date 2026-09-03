@@ -275,6 +275,7 @@ const {
   markCodexProjectTrustedMock,
   markCopilotFolderTrustedMock,
   markCursorWorkspaceTrustedMock,
+  markQoderFolderTrustedMock,
   listGitLabMergeRequestsMock,
   listGitLabWorkItemsMock,
   listGitLabIssuesMock,
@@ -383,6 +384,7 @@ const {
     markCodexProjectTrustedMock: vi.fn(),
     markCopilotFolderTrustedMock: vi.fn(),
     markCursorWorkspaceTrustedMock: vi.fn(),
+    markQoderFolderTrustedMock: vi.fn(),
     listGitLabMergeRequestsMock: vi.fn(),
     listGitLabWorkItemsMock: vi.fn(),
     listGitLabIssuesMock: vi.fn(),
@@ -462,7 +464,8 @@ vi.mock('../agent-hooks/managed-agent-hook-controls', () => ({
 vi.mock('../agent-trust-presets', () => ({
   markCodexProjectTrusted: markCodexProjectTrustedMock,
   markCopilotFolderTrusted: markCopilotFolderTrustedMock,
-  markCursorWorkspaceTrusted: markCursorWorkspaceTrustedMock
+  markCursorWorkspaceTrusted: markCursorWorkspaceTrustedMock,
+  markQoderFolderTrusted: markQoderFolderTrustedMock
 }))
 
 vi.mock('../hooks', () => ({
@@ -831,6 +834,7 @@ function resetRuntimeTestMocks(): void {
   markCodexProjectTrustedMock.mockReset()
   markCopilotFolderTrustedMock.mockReset()
   markCursorWorkspaceTrustedMock.mockReset()
+  markQoderFolderTrustedMock.mockReset()
   listGitLabMergeRequestsMock.mockReset()
   listGitLabMergeRequestsMock.mockResolvedValue({ items: [] })
   listGitLabWorkItemsMock.mockReset()
@@ -13365,6 +13369,24 @@ describe('OrcaRuntimeService', () => {
     expect(spawnCall?.launchAgent).toBe('cursor')
     expect(spawnCall?.env).toMatchObject({ CURSOR_PROFILE: 'captured' })
     expect(markCursorWorkspaceTrustedMock).toHaveBeenCalledWith(TEST_WORKTREE_PATH)
+  })
+
+  it('marks the local workspace trusted for Qoder before spawning its terminal', async () => {
+    const spawn = vi.fn().mockResolvedValue({ id: 'pty-qoder' })
+    const runtime = new OrcaRuntimeService(store)
+    runtime.setPtyController({
+      spawn,
+      write: () => true,
+      kill: () => true,
+      getForegroundProcess: async () => null
+    })
+
+    await runtime.createTerminal(`path:${TEST_WORKTREE_PATH}`, { startupAgent: 'qoder' })
+
+    expect(markQoderFolderTrustedMock).toHaveBeenCalledWith(TEST_WORKTREE_PATH)
+    expect(markQoderFolderTrustedMock.mock.invocationCallOrder[0]).toBeLessThan(
+      spawn.mock.invocationCallOrder[0]!
+    )
   })
 
   it('resolves a startupAgent to the CLI binary on Windows, where `cursor` is the IDE', async () => {
@@ -44026,7 +44048,9 @@ describe('OrcaRuntimeService', () => {
     }
     const fsProvider = {
       realpath: vi.fn().mockResolvedValue('/remote/mobile-codex-draft'),
-      readFile: vi.fn().mockRejectedValue(new Error('missing config')),
+      readFile: vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error('missing config'), { code: 'ENOENT' })),
       createDir: vi.fn().mockResolvedValue(undefined),
       writeFile: vi.fn().mockResolvedValue(undefined)
     }
@@ -44139,7 +44163,9 @@ describe('OrcaRuntimeService', () => {
     }
     const fsProvider = {
       realpath: vi.fn().mockResolvedValue('/remote/mobile-codex-command'),
-      readFile: vi.fn().mockRejectedValue(new Error('missing config')),
+      readFile: vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error('missing config'), { code: 'ENOENT' })),
       createDir: vi.fn().mockResolvedValue(undefined),
       writeFile: vi.fn().mockResolvedValue(undefined)
     }
