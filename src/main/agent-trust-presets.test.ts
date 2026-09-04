@@ -18,6 +18,28 @@ const testState = {
   previousUserDataPath: undefined as string | undefined
 }
 
+const { getWslHomeMock, parseWslPathMock } = vi.hoisted(() => ({
+  getWslHomeMock: vi.fn(),
+  parseWslPathMock: vi.fn()
+}))
+
+vi.mock('./wsl', () => ({
+  getWslHome: getWslHomeMock,
+  parseWslPath: parseWslPathMock
+}))
+
+const { writeFileAtomicallyIfUnchangedMock } = vi.hoisted(() => ({
+  writeFileAtomicallyIfUnchangedMock: vi.fn()
+}))
+
+vi.mock('./codex-accounts/fs-utils', async () => ({
+  // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- vi.importActual requires inline import()
+  ...(await vi.importActual<typeof import('./codex-accounts/fs-utils')>(
+    './codex-accounts/fs-utils'
+  )),
+  writeFileAtomicallyIfUnchanged: writeFileAtomicallyIfUnchangedMock
+}))
+
 vi.mock('electron', () => ({
   app: {
     getPath: (name: string) => {
@@ -46,6 +68,19 @@ const {
 } = await import('./agent-trust-presets')
 
 beforeEach(() => {
+  getWslHomeMock.mockReset()
+  parseWslPathMock.mockReset()
+  writeFileAtomicallyIfUnchangedMock.mockReset()
+  writeFileAtomicallyIfUnchangedMock.mockImplementation(
+    (targetPath: string, expectedContents: string | null, contents: string) => {
+      const currentContents = existsSync(targetPath) ? readFileSync(targetPath, 'utf-8') : null
+      if (currentContents !== expectedContents) {
+        return false
+      }
+      writeFileSync(targetPath, contents, 'utf-8')
+      return true
+    }
+  )
   testState.fakeHomeDir = mkdtempSync(join(tmpdir(), 'orca-trust-presets-'))
   testState.userDataDir = mkdtempSync(join(tmpdir(), 'orca-trust-presets-user-data-'))
   testState.previousUserDataPath = process.env.ORCA_USER_DATA_PATH
@@ -179,6 +214,136 @@ describe('markQoderFolderTrusted', () => {
     }
   })
 
+  it('writes WSL trust to the guest settings file using the Linux workspace path', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'orca-qoder-wsl-ws-'))
+    const guestHome = mkdtempSync(join(tmpdir(), 'orca-qoder-wsl-home-'))
+    try {
+      parseWslPathMock.mockReturnValue({
+        distro: 'Ubuntu',
+        linuxPath: '/home/user/src/orca'
+      })
+      getWslHomeMock.mockReturnValue(guestHome)
+
+      markQoderFolderTrusted(workspace)
+
+      const guestSettingsPath = join(guestHome, '.qoder', 'settings.json')
+      expect(JSON.parse(readFileSync(guestSettingsPath, 'utf-8'))).toEqual({
+        permissions: { trustDirectories: ['/home/user/src/orca'] }
+      })
+      expect(existsSync(join(testState.fakeHomeDir, '.qoder', 'settings.json'))).toBe(false)
+    } finally {
+      rmSync(workspace, { recursive: true, force: true })
+      rmSync(guestHome, { recursive: true, force: true })
+    }
+  })
+
+  it('retries a guarded update to preserve a concurrently trusted folder', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'orca-qoder-ws-'))
+    const concurrentlyTrustedWorkspace = '/concurrent/workspace'
+    const configPath = join(testState.fakeHomeDir, '.qoder', 'settings.json')
+    let guardedWriteAttempts = 0
+    try {
+      writeFileAtomicallyIfUnchangedMock.mockImplementation(
+        (targetPath: string, expectedContents: string | null, contents: string) => {
+          guardedWriteAttempts += 1
+          if (guardedWriteAttempts === 1) {
+            expect(targetPath).toBe(configPath)
+            expect(expectedContents).toBeNull()
+            writeFileSync(
+              configPath,
+              JSON.stringify({
+                permissions: { trustDirectories: [concurrentlyTrustedWorkspace] }
+              }),
+              'utf-8'
+            )
+            return false
+          }
+          const currentContents = readFileSync(targetPath, 'utf-8')
+          if (currentContents !== expectedContents) {
+            return false
+          }
+          writeFileSync(targetPath, contents, 'utf-8')
+          return true
+        }
+      )
+
+      markQoderFolderTrusted(workspace)
+
+      expect(guardedWriteAttempts).toBe(2)
+      expect(JSON.parse(readFileSync(configPath, 'utf-8'))).toEqual({
+        permissions: {
+          trustDirectories: [concurrentlyTrustedWorkspace, realpathSync.native(workspace)]
+        }
+      })
+    } finally {
+      rmSync(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps retrying guarded updates until the requested workspace is trusted', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'orca-qoder-ws-'))
+    const configPath = join(testState.fakeHomeDir, '.qoder', 'settings.json')
+    const concurrentlyTrustedWorkspaces = [
+      '/concurrent/one',
+      '/concurrent/two',
+      '/concurrent/three'
+    ]
+    let guardedWriteAttempts = 0
+    try {
+      writeFileAtomicallyIfUnchangedMock.mockImplementation(
+        (targetPath: string, expectedContents: string | null, contents: string) => {
+          guardedWriteAttempts += 1
+          if (guardedWriteAttempts <= concurrentlyTrustedWorkspaces.length) {
+            writeFileSync(
+              targetPath,
+              JSON.stringify({
+                permissions: {
+                  trustDirectories: concurrentlyTrustedWorkspaces.slice(0, guardedWriteAttempts)
+                }
+              }),
+              'utf-8'
+            )
+            return false
+          }
+          const currentContents = readFileSync(targetPath, 'utf-8')
+          if (currentContents !== expectedContents) {
+            return false
+          }
+          writeFileSync(targetPath, contents, 'utf-8')
+          return true
+        }
+      )
+
+      markQoderFolderTrusted(workspace)
+
+      expect(guardedWriteAttempts).toBe(4)
+      expect(JSON.parse(readFileSync(configPath, 'utf-8'))).toEqual({
+        permissions: {
+          trustDirectories: [...concurrentlyTrustedWorkspaces, realpathSync.native(workspace)]
+        }
+      })
+    } finally {
+      rmSync(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('bounds guarded-write retries when another process keeps changing settings', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'orca-qoder-ws-'))
+    let guardedWriteAttempts = 0
+    try {
+      writeFileAtomicallyIfUnchangedMock.mockImplementation(() => {
+        guardedWriteAttempts += 1
+        return guardedWriteAttempts > 4
+      })
+
+      markQoderFolderTrusted(workspace)
+
+      expect(guardedWriteAttempts).toBe(4)
+    } finally {
+      rmSync(workspace, { recursive: true, force: true })
+    }
+  })
+
   it('refuses to touch a corrupted settings.json', () => {
     const workspace = mkdtempSync(join(tmpdir(), 'orca-qoder-ws-'))
     try {
@@ -208,6 +373,10 @@ describe('markQoderFolderTrusted', () => {
     [
       'a non-array trustDirectories value',
       JSON.stringify({ permissions: { trustDirectories: 'unexpected' } })
+    ],
+    [
+      'mixed-type trustDirectories entries',
+      JSON.stringify({ permissions: { trustDirectories: ['/trusted', 42] } })
     ]
   ])('does not overwrite settings with %s', (_description, settings) => {
     const workspace = mkdtempSync(join(tmpdir(), 'orca-qoder-ws-'))

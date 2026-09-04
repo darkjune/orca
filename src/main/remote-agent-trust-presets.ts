@@ -8,6 +8,8 @@ import {
   normalizeRuntimePathSeparators
 } from '../shared/cross-platform-path'
 
+const remoteQoderTrustQueues = new Map<string, Promise<void>>()
+
 function isRemoteFileNotFoundError(error: unknown): boolean {
   return (
     error instanceof Error && 'code' in error && (error as NodeJS.ErrnoException).code === 'ENOENT'
@@ -41,7 +43,33 @@ export async function markRemoteAgentWorkspaceTrusted(args: {
   } else if (args.preset === 'copilot') {
     await markRemoteCopilotFolderTrusted(fsProvider, home, workspacePath)
   } else if (args.preset === 'qoder') {
-    await markRemoteQoderFolderTrusted(fsProvider, home, workspacePath)
+    await runSerializedRemoteQoderTrust(
+      `${args.connectionId}\0${home}/.qoder/settings.json`,
+      async () => markRemoteQoderFolderTrusted(fsProvider, home, workspacePath)
+    )
+  }
+}
+
+async function runSerializedRemoteQoderTrust(
+  key: string,
+  operation: () => Promise<void>
+): Promise<void> {
+  const previous = remoteQoderTrustQueues.get(key) ?? Promise.resolve()
+  let release = (): void => {}
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const ready = previous.catch(() => {})
+  const current = ready.then(() => released)
+  remoteQoderTrustQueues.set(key, current)
+  await ready
+  try {
+    await operation()
+  } finally {
+    release()
+    if (remoteQoderTrustQueues.get(key) === current) {
+      remoteQoderTrustQueues.delete(key)
+    }
   }
 }
 
@@ -208,13 +236,13 @@ async function markRemoteQoderFolderTrusted(
     return
   }
   const existing = Array.isArray(permissions.trustDirectories) ? permissions.trustDirectories : []
+  if (!existing.every((entry) => typeof entry === 'string')) {
+    return
+  }
   if (existing.includes(workspacePath)) {
     return
   }
-  permissions.trustDirectories = [
-    ...existing.filter((entry) => typeof entry === 'string'),
-    workspacePath
-  ]
+  permissions.trustDirectories = [...existing, workspacePath]
   config.permissions = permissions
   await fsProvider.createDir(configDir)
   await fsProvider.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`)

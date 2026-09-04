@@ -177,6 +177,51 @@ describe('markRemoteAgentWorkspaceTrusted', () => {
     })
   })
 
+  it('serializes remote Qoder trust updates so concurrent calls preserve both folders', async () => {
+    let settings = ''
+    let writeCount = 0
+    let markFirstWriteStarted = (): void => {}
+    const firstWriteStarted = new Promise<void>((resolve) => {
+      markFirstWriteStarted = resolve
+    })
+    let releaseFirstWrite = (): void => {}
+    const firstWriteRelease = new Promise<void>((resolve) => {
+      releaseFirstWrite = resolve
+    })
+    const fsProvider = makeFsProvider({
+      readFile: vi.fn(async () => ({ content: settings, isBinary: false })),
+      writeFile: vi.fn(async (_filePath: string, content: string) => {
+        writeCount += 1
+        if (writeCount === 1) {
+          markFirstWriteStarted()
+          await firstWriteRelease
+        }
+        settings = content
+      })
+    })
+    mocks.getSshFilesystemProvider.mockReturnValue(fsProvider)
+
+    const first = markRemoteAgentWorkspaceTrusted({
+      preset: 'qoder',
+      connectionId: 'ssh-1',
+      workspacePath: '/repo/one'
+    })
+    await firstWriteStarted
+
+    const second = markRemoteAgentWorkspaceTrusted({
+      preset: 'qoder',
+      connectionId: 'ssh-1',
+      workspacePath: '/repo/two'
+    })
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    releaseFirstWrite()
+    await Promise.all([first, second])
+
+    expect(JSON.parse(settings)).toEqual({
+      permissions: { trustDirectories: ['/real/repo/one', '/real/repo/two'] }
+    })
+  })
+
   it('does not write Qoder trust when remote workspace canonicalization fails', async () => {
     const fsProvider = makeFsProvider({
       realpath: vi.fn(async () => {
@@ -202,6 +247,10 @@ describe('markRemoteAgentWorkspaceTrusted', () => {
     [
       'a non-array trustDirectories value',
       JSON.stringify({ permissions: { trustDirectories: 'unexpected' } })
+    ],
+    [
+      'mixed-type trustDirectories entries',
+      JSON.stringify({ permissions: { trustDirectories: ['/trusted', 42] } })
     ]
   ])('does not overwrite remote Qoder settings with %s', async (_description, content) => {
     const fsProvider = makeFsProvider({

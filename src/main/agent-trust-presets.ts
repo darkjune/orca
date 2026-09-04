@@ -1,9 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { writeFileAtomically } from './codex-accounts/fs-utils'
+import { writeFileAtomically, writeFileAtomicallyIfUnchanged } from './codex-accounts/fs-utils'
 import { getOrcaManagedCodexHomePath } from './codex/codex-home-paths'
 import { upsertProjectTrustLevel } from './codex/config-toml-trust'
+import { getWslHome, parseWslPath } from './wsl'
+
+const QODER_TRUST_WRITE_MAX_ATTEMPTS = 4
 
 export type AgentTrustPreset = 'cursor' | 'copilot' | 'codex' | 'qoder'
 
@@ -126,43 +129,64 @@ export function markCodexProjectTrusted(workspacePath: string): void {
  * Appends in-place so unrelated settings keys survive untouched.
  */
 export function markQoderFolderTrusted(workspacePath: string): void {
-  const absPath = canonicalizeQoderWorkspacePath(workspacePath)
-  if (!absPath) {
+  const wslWorkspace = parseWslPath(workspacePath)
+  const absPath = wslWorkspace?.linuxPath ?? canonicalizeQoderWorkspacePath(workspacePath)
+  const settingsHome = wslWorkspace ? getWslHome(wslWorkspace.distro) : homedir()
+  if (!absPath || !settingsHome) {
     return
   }
-  const configDir = join(homedir(), '.qoder')
+  const configDir = join(settingsHome, '.qoder')
   const configPath = join(configDir, 'settings.json')
-  let config: Record<string, unknown> = {}
-  try {
-    if (existsSync(configPath)) {
-      const parsed = JSON.parse(readFileSync(configPath, 'utf-8'))
-      if (!isRecord(parsed)) {
+  // Why: startup trust is best-effort; a continuously rewriting external process must not
+  // synchronously block the Electron main process forever.
+  for (let attempt = 0; attempt < QODER_TRUST_WRITE_MAX_ATTEMPTS; attempt += 1) {
+    let raw: string | null
+    try {
+      raw = readFileSync(configPath, 'utf-8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         return
       }
-      config = parsed
+      raw = null
     }
-  } catch {
-    // Why: a corrupted settings.json is the user's to fix — refuse to
-    // overwrite it from this side-effect path.
-    return
+
+    let config: Record<string, unknown> = {}
+    try {
+      if (raw !== null) {
+        const parsed = JSON.parse(raw)
+        if (!isRecord(parsed)) {
+          return
+        }
+        config = parsed
+      }
+    } catch {
+      // Why: a corrupted settings.json is the user's to fix — refuse to
+      // overwrite it from this side-effect path.
+      return
+    }
+    if ('permissions' in config && !isRecord(config.permissions)) {
+      return
+    }
+    const permissions = isRecord(config.permissions) ? config.permissions : {}
+    if ('trustDirectories' in permissions && !Array.isArray(permissions.trustDirectories)) {
+      return
+    }
+    const existing = Array.isArray(permissions.trustDirectories) ? permissions.trustDirectories : []
+    if (!existing.every((entry) => typeof entry === 'string')) {
+      return
+    }
+    if (existing.some((entry) => canonicalize(entry) === absPath)) {
+      return
+    }
+    permissions.trustDirectories = [...existing, absPath]
+    config.permissions = permissions
+    if (!existsSync(configDir)) {
+      mkdirSync(configDir, { recursive: true })
+    }
+    if (writeFileAtomicallyIfUnchanged(configPath, raw, `${JSON.stringify(config, null, 2)}\n`)) {
+      return
+    }
   }
-  if ('permissions' in config && !isRecord(config.permissions)) {
-    return
-  }
-  const permissions = isRecord(config.permissions) ? config.permissions : {}
-  if ('trustDirectories' in permissions && !Array.isArray(permissions.trustDirectories)) {
-    return
-  }
-  const existing = Array.isArray(permissions.trustDirectories) ? permissions.trustDirectories : []
-  if (existing.some((entry) => typeof entry === 'string' && canonicalize(entry) === absPath)) {
-    return
-  }
-  permissions.trustDirectories = [...existing.filter((entry) => typeof entry === 'string'), absPath]
-  config.permissions = permissions
-  if (!existsSync(configDir)) {
-    mkdirSync(configDir, { recursive: true })
-  }
-  writeFileAtomically(configPath, `${JSON.stringify(config, null, 2)}\n`)
 }
 
 function resolveCodexProjectTrustRoot(workspacePath: string): string {
