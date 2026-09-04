@@ -157,6 +157,28 @@ describe('resolveTerminalTitleAgentType', () => {
   })
 })
 
+describe('Qoder title identity', () => {
+  // Why: Qoder derives from gemini-cli and reuses its ◇/✦ OSC status glyphs; the
+  // name token must win over the shared glyph heuristic (regression: qoder panes
+  // labeled "Gemini CLI" in the tab bar and sidebar).
+  it('resolves Qoder idle/working titles to qoder, not gemini', () => {
+    expect(getSharedAgentLabel('◇ Qoder CLI | Ready')).toBe('Qoder')
+    expect(getSharedAgentLabel('✦ Qoder CLI | Working')).toBe('Qoder')
+    expect(resolveTerminalTitleAgentType('◇ Qoder CLI | Ready')).toBe('qoder')
+    expect(resolveExplicitTerminalTitleAgentType('✦ Qoder CLI | Working')).toBe('qoder')
+  })
+
+  it('keeps genuine Gemini titles classified as gemini', () => {
+    expect(getSharedAgentLabel('◇ Gemini CLI')).toBe('Gemini CLI')
+    expect(resolveTerminalTitleAgentType('✦ refactor the parser | Working')).toBe('gemini')
+  })
+
+  it('keeps Gemini frames as Gemini when task text mentions Qoder', () => {
+    expect(getSharedAgentLabel('✦ Implement Qoder CLI support')).toBe('Gemini CLI')
+    expect(resolveTerminalTitleAgentType('✦ Implement Qoder CLI support')).toBe('gemini')
+  })
+})
+
 // Why: this module carries its own isClaudeAgent copy parallel to agent-title-identity.ts;
 // both got the identical isCursorAgentTitle guard, so pin this copy directly to catch drift.
 describe('isClaudeAgent', () => {

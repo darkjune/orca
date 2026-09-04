@@ -37,7 +37,7 @@ export type TuiAgentConfig = {
   /** Startup env var that seeds the input without submitting, for agents with no `--prefill`-style flag (e.g. pi); avoids the paste-after-ready race. */
   draftPromptEnvVar?: string
   /** Pre-write a trust artifact so the agent's first-launch "trust this folder?" menu doesn't consume the bracketed paste (see agent-trust-presets.ts). */
-  preflightTrust?: 'cursor' | 'copilot' | 'codex'
+  preflightTrust?: 'cursor' | 'copilot' | 'codex' | 'qoder'
   /** Renderer-specific signal that the composer is ready for paste, stronger than the default quiet-render window. */
   draftPasteReadySignal?: DraftPasteReadySignal
   /** Windows Shift+Enter encoding override; omitted agents keep the legacy Esc+CR path. */
@@ -110,6 +110,16 @@ export const TUI_AGENT_CONFIG: Record<TuiAgent, TuiAgentConfig> = {
     // Why: separator so prompts starting with `help`/`config`/`-…` aren't parsed as a
     // Trae subcommand or flag — `--` stops both in its Cobra parser.
     argvPromptSeparator: '--'
+  },
+  qoder: {
+    detectCmd: 'qodercli',
+    launchCmd: 'qodercli',
+    expectedProcess: 'qodercli',
+    // Why: a positional prompt runs headless and exits; `--prompt-interactive` runs the
+    // prompt first, then enters the TUI Orca hosts.
+    promptInjectionMode: 'flag-prompt-interactive',
+    // Why: first-launch trust menu swallows the draft paste; pre-write permissions.trustDirectories (agent-trust-presets.ts).
+    preflightTrust: 'qoder'
   },
   opencode: {
     detectCmd: 'opencode',

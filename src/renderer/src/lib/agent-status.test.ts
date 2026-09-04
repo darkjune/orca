@@ -864,6 +864,10 @@ describe('formatAgentTypeLabel', () => {
     expect(formatAgentTypeLabel('trae')).toBe('Trae')
   })
 
+  it("maps 'qoder' to 'Qoder'", () => {
+    expect(formatAgentTypeLabel('qoder')).toBe('Qoder')
+  })
+
   it("maps 'prime-agent' to 'Prime Agent'", () => {
     expect(formatAgentTypeLabel('prime-agent')).toBe('Prime Agent')
   })
@@ -893,6 +897,7 @@ describe('agentTypeToIconAgent', () => {
     expect(agentTypeToIconAgent('command-code')).toBe('command-code')
     expect(agentTypeToIconAgent('ante')).toBe('ante')
     expect(agentTypeToIconAgent('trae')).toBe('trae')
+    expect(agentTypeToIconAgent('qoder')).toBe('qoder')
     expect(agentTypeToIconAgent('prime-agent')).toBe('prime-agent')
   })
 

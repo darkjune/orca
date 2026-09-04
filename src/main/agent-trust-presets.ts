@@ -1,11 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { writeFileAtomically } from './codex-accounts/fs-utils'
+import { writeFileAtomically, writeFileAtomicallyIfUnchanged } from './codex-accounts/fs-utils'
 import { getOrcaManagedCodexHomePath } from './codex/codex-home-paths'
 import { upsertProjectTrustLevel } from './codex/config-toml-trust'
+import { getWslHome, parseWslPath } from './wsl'
 
-export type AgentTrustPreset = 'cursor' | 'copilot' | 'codex'
+const QODER_TRUST_WRITE_MAX_ATTEMPTS = 4
+
+export type AgentTrustPreset = 'cursor' | 'copilot' | 'codex' | 'qoder'
 
 /**
  * Pre-mark a workspace as trusted for cursor-agent, GitHub Copilot CLI, or
@@ -117,6 +120,75 @@ export function markCodexProjectTrusted(workspacePath: string): void {
   upsertProjectTrustLevel(join(getOrcaManagedCodexHomePath(), 'config.toml'), absPath, 'trusted')
 }
 
+/**
+ * Qoder CLI keeps trusted folders in ~/.qoder/settings.json under
+ * `permissions.trustDirectories` — accepting its "Do you trust the files in
+ * this folder?" menu appends the cwd there (verified against qodercli 1.1.19:
+ * pre-writing the entry makes first launch skip the menu entirely).
+ *
+ * Appends in-place so unrelated settings keys survive untouched.
+ */
+export function markQoderFolderTrusted(workspacePath: string): void {
+  const wslWorkspace = parseWslPath(workspacePath)
+  const absPath = wslWorkspace?.linuxPath ?? canonicalizeQoderWorkspacePath(workspacePath)
+  const settingsHome = wslWorkspace ? getWslHome(wslWorkspace.distro) : homedir()
+  if (!absPath || !settingsHome) {
+    return
+  }
+  const configDir = join(settingsHome, '.qoder')
+  const configPath = join(configDir, 'settings.json')
+  // Why: startup trust is best-effort; a continuously rewriting external process must not
+  // synchronously block the Electron main process forever.
+  for (let attempt = 0; attempt < QODER_TRUST_WRITE_MAX_ATTEMPTS; attempt += 1) {
+    let raw: string | null
+    try {
+      raw = readFileSync(configPath, 'utf-8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        return
+      }
+      raw = null
+    }
+
+    let config: Record<string, unknown> = {}
+    try {
+      if (raw !== null) {
+        const parsed = JSON.parse(raw)
+        if (!isRecord(parsed)) {
+          return
+        }
+        config = parsed
+      }
+    } catch {
+      // Why: a corrupted settings.json is the user's to fix — refuse to
+      // overwrite it from this side-effect path.
+      return
+    }
+    if ('permissions' in config && !isRecord(config.permissions)) {
+      return
+    }
+    const permissions = isRecord(config.permissions) ? config.permissions : {}
+    if ('trustDirectories' in permissions && !Array.isArray(permissions.trustDirectories)) {
+      return
+    }
+    const existing = Array.isArray(permissions.trustDirectories) ? permissions.trustDirectories : []
+    if (!existing.every((entry) => typeof entry === 'string')) {
+      return
+    }
+    if (existing.some((entry) => canonicalize(entry) === absPath)) {
+      return
+    }
+    permissions.trustDirectories = [...existing, absPath]
+    config.permissions = permissions
+    if (!existsSync(configDir)) {
+      mkdirSync(configDir, { recursive: true })
+    }
+    if (writeFileAtomicallyIfUnchanged(configPath, raw, `${JSON.stringify(config, null, 2)}\n`)) {
+      return
+    }
+  }
+}
+
 function resolveCodexProjectTrustRoot(workspacePath: string): string {
   const absPath = canonicalize(workspacePath)
   try {
@@ -166,6 +238,18 @@ function canonicalize(p: string): string {
     // Fall through to the raw input.
   }
   return p
+}
+
+function canonicalizeQoderWorkspacePath(workspacePath: string): string | null {
+  try {
+    return realpathSync.native(workspacePath)
+  } catch {
+    return null
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 function cursorWorkspaceSlug(absPath: string): string {

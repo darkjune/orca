@@ -114,6 +114,14 @@ export const getAgentCatalog = createLocalizedCatalog((): AgentCatalogEntry[] =>
     homepageUrl: 'https://docs.trae.cn/cli_get-started-with-trae-cli'
   },
   {
+    id: 'qoder',
+    label: translate('auto.lib.agent.catalog.fe18bdedfe', 'Qoder'),
+    // Why: matches TUI_AGENT_CONFIG.qoder.detectCmd — the npm package is @qoder-ai/qodercli.
+    cmd: 'qodercli',
+    faviconDomain: 'qoder.com',
+    homepageUrl: 'https://docs.qoder.com/cli/overview'
+  },
+  {
     id: 'pi',
     label: translate('auto.lib.agent.catalog.302934c5d9', 'Pi'),
     cmd: 'pi',

@@ -113,6 +113,7 @@ describe('skills CLI agent keys', () => {
     // Why: Orca detects trae via `traecli`, which tui-agent-config calls an alias
     // only TRAE CN ships, so the CN directory is the right target.
     expect(SKILLS_CLI_AGENT_KEY_BY_TUI_AGENT.trae).toBe('trae-cn')
+    expect(SKILLS_CLI_AGENT_KEY_BY_TUI_AGENT.qoder).toBe('qoder')
   })
 
   it('rejects values the skills CLI would drop, and allows the explicit wildcard', () => {

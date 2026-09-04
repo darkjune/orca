@@ -4,7 +4,11 @@ import {
   HERMES_AGENT_NAME_RE,
   titleHasAgentName
 } from './agent-name-token-match'
-import { containsAgentSpinnerGlyph, isCursorAgentTitle } from './agent-title-core'
+import {
+  containsAgentSpinnerGlyph,
+  isCursorAgentTitle,
+  isQoderTerminalTitle
+} from './agent-title-core'
 import { stripLeadingAgentTitleDecorationOrEmpty } from './agent-title-decoration'
 import { isOpenCodeNativeTitle } from './opencode-terminal-title'
 import { getWrapperTitleSegments } from './terminal-title-wrapper-segments'
@@ -34,6 +38,11 @@ export function containsBrailleSpinner(title: string): boolean {
 }
 
 export function isGeminiTerminalTitle(title: string): boolean {
+  // Why: Qoder derives from gemini-cli and emits the same ◇/✦ status glyphs, but
+  // only Qoder's own OSC title frame is identity stronger than the shared glyphs.
+  if (isQoderTerminalTitle(title)) {
+    return false
+  }
   // Why: Gemini OSC glyphs are stronger evidence than any cwd/session text.
   if (
     title.includes(GEMINI_PERMISSION) ||
@@ -141,6 +150,11 @@ export function getAgentLabel(title: string): string | null {
   if (isGeminiTerminalTitle(title)) {
     return 'Gemini CLI'
   }
+  // Why: Qoder titles carry Gemini's status glyphs; its controlled OSC frame
+  // routes here after the Gemini detector yields to Qoder identity.
+  if (isQoderTerminalTitle(title)) {
+    return 'Qoder'
+  }
   // Why: Pi-compatible synthetic titles can carry braille spinners, which the
   // generic agent-title heuristics would otherwise claim first.
   const piCompatibleSyntheticAgentLabel = getPiCompatibleSyntheticAgentLabel(title)
@@ -215,6 +229,7 @@ const TITLE_LABEL_TO_AGENT: Partial<Record<string, TuiAgent>> = {
   OpenClaude: 'openclaude',
   Codex: 'codex',
   'Gemini CLI': 'gemini',
+  Qoder: 'qoder',
   'GitHub Copilot': 'copilot',
   Grok: 'grok',
   Devin: 'devin',

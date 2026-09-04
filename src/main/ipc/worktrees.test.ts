@@ -59,7 +59,11 @@ const {
   gitExecFileAsyncMock,
   getSshGitProviderMock,
   getSshFilesystemProviderMock,
-  getActiveMultiplexerMock
+  getActiveMultiplexerMock,
+  markCursorWorkspaceTrustedMock,
+  markCopilotFolderTrustedMock,
+  markCodexProjectTrustedMock,
+  markQoderFolderTrustedMock
 } = vi.hoisted(() => ({
   handleMock: vi.fn(),
   removeHandlerMock: vi.fn(),
@@ -110,7 +114,11 @@ const {
   gitExecFileAsyncMock: vi.fn(),
   getSshGitProviderMock: vi.fn(),
   getSshFilesystemProviderMock: vi.fn(),
-  getActiveMultiplexerMock: vi.fn()
+  getActiveMultiplexerMock: vi.fn(),
+  markCursorWorkspaceTrustedMock: vi.fn(),
+  markCopilotFolderTrustedMock: vi.fn(),
+  markCodexProjectTrustedMock: vi.fn(),
+  markQoderFolderTrustedMock: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -205,6 +213,13 @@ vi.mock('../hooks', () => ({
   runHook: runHookMock,
   hasHooksFile: hasHooksFileMock,
   shouldRunSetupForCreate: shouldRunSetupForCreateMock
+}))
+
+vi.mock('../agent-trust-presets', () => ({
+  markCursorWorkspaceTrusted: markCursorWorkspaceTrustedMock,
+  markCopilotFolderTrusted: markCopilotFolderTrustedMock,
+  markCodexProjectTrusted: markCodexProjectTrustedMock,
+  markQoderFolderTrusted: markQoderFolderTrustedMock
 }))
 
 vi.mock('./worktree-logic', async (importOriginal) => {
@@ -383,6 +398,10 @@ describe('registerWorktreeHandlers', () => {
       getSshGitProviderMock,
       getSshFilesystemProviderMock,
       getActiveMultiplexerMock,
+      markCursorWorkspaceTrustedMock,
+      markCopilotFolderTrustedMock,
+      markCodexProjectTrustedMock,
+      markQoderFolderTrustedMock,
       mainWindow.webContents.send,
       store.getRepos,
       store.getRepo,
@@ -1224,6 +1243,37 @@ describe('registerWorktreeHandlers', () => {
         'prepare_setup',
         'spawn_startup_terminal'
       ])
+    )
+  })
+
+  it('prepares Qoder folder trust before spawning the local startup terminal', async () => {
+    addWorktreeMock.mockResolvedValue({})
+    listWorktreesMock.mockResolvedValueOnce([
+      {
+        path: '/workspace/improve-dashboard',
+        head: 'def',
+        branch: 'improve-dashboard',
+        isBare: false,
+        isMainWorktree: false
+      }
+    ])
+
+    await handlers['worktrees:create'](null, {
+      repoId: 'repo-1',
+      name: 'improve-dashboard',
+      createdWithAgent: 'qoder',
+      startup: {
+        command: 'qodercli --prompt-interactive test'
+      }
+    })
+
+    expect(markQoderFolderTrustedMock).toHaveBeenCalledWith('/workspace/improve-dashboard')
+    expect(runtimeStub.createTerminal).toHaveBeenCalledWith(
+      'id:repo-1::/workspace/improve-dashboard',
+      expect.objectContaining({
+        command: 'qodercli --prompt-interactive test',
+        launchAgent: 'qoder'
+      })
     )
   })
 

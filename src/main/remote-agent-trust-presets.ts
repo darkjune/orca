@@ -8,6 +8,14 @@ import {
   normalizeRuntimePathSeparators
 } from '../shared/cross-platform-path'
 
+const remoteQoderTrustQueues = new Map<string, Promise<void>>()
+
+function isRemoteFileNotFoundError(error: unknown): boolean {
+  return (
+    error instanceof Error && 'code' in error && (error as NodeJS.ErrnoException).code === 'ENOENT'
+  )
+}
+
 export async function markRemoteAgentWorkspaceTrusted(args: {
   preset: AgentTrustPreset
   connectionId: string
@@ -19,13 +27,49 @@ export async function markRemoteAgentWorkspaceTrusted(args: {
     return
   }
 
-  const workspacePath = await canonicalizeRemoteWorkspacePath(fsProvider, args.workspacePath)
+  const canonicalWorkspacePath = await canonicalizeRemoteWorkspacePath(
+    fsProvider,
+    args.workspacePath
+  )
+  const workspacePath =
+    canonicalWorkspacePath ?? (args.preset === 'qoder' ? null : args.workspacePath)
+  if (!workspacePath) {
+    return
+  }
   if (args.preset === 'codex') {
     await markRemoteCodexProjectTrusted(fsProvider, home, workspacePath)
   } else if (args.preset === 'cursor') {
     await markRemoteCursorWorkspaceTrusted(fsProvider, home, workspacePath)
   } else if (args.preset === 'copilot') {
     await markRemoteCopilotFolderTrusted(fsProvider, home, workspacePath)
+  } else if (args.preset === 'qoder') {
+    await runSerializedRemoteQoderTrust(
+      `${args.connectionId}\0${home}/.qoder/settings.json`,
+      async () => markRemoteQoderFolderTrusted(fsProvider, home, workspacePath)
+    )
+  }
+}
+
+async function runSerializedRemoteQoderTrust(
+  key: string,
+  operation: () => Promise<void>
+): Promise<void> {
+  const previous = remoteQoderTrustQueues.get(key) ?? Promise.resolve()
+  let release = (): void => {}
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const ready = previous.catch(() => {})
+  const current = ready.then(() => released)
+  remoteQoderTrustQueues.set(key, current)
+  await ready
+  try {
+    await operation()
+  } finally {
+    release()
+    if (remoteQoderTrustQueues.get(key) === current) {
+      remoteQoderTrustQueues.delete(key)
+    }
   }
 }
 
@@ -55,23 +99,29 @@ function hasRemotePathControlCharacter(value: string): boolean {
 async function canonicalizeRemoteWorkspacePath(
   fsProvider: IFilesystemProvider,
   workspacePath: string
-): Promise<string> {
+): Promise<string | null> {
   try {
     return await fsProvider.realpath(workspacePath)
   } catch {
-    return workspacePath
+    return null
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 async function readRemoteTextFile(
   fsProvider: IFilesystemProvider,
   filePath: string
-): Promise<string> {
+): Promise<string | null> {
   try {
     const result = await fsProvider.readFile(filePath)
-    return result.isBinary ? '' : result.content
-  } catch {
-    return ''
+    return result.isBinary ? null : result.content
+  } catch (error) {
+    // Why: only a confirmed absent file may be initialized. Permission, transport,
+    // or read errors could conceal existing user configuration and must not be overwritten.
+    return isRemoteFileNotFoundError(error) ? '' : null
   }
 }
 
@@ -83,6 +133,9 @@ async function markRemoteCodexProjectTrusted(
   const codexDir = `${remoteHome}/.codex`
   const configPath = `${codexDir}/config.toml`
   const existing = await readRemoteTextFile(fsProvider, configPath)
+  if (existing === null) {
+    return
+  }
   const updated = upsertProjectTrustLevelInContent(existing, workspacePath, 'trusted', {
     // Why: workspacePath was resolved by the remote filesystem provider; local
     // realpath would canonicalize the wrong machine on SSH.
@@ -127,6 +180,9 @@ async function markRemoteCopilotFolderTrusted(
   const configDir = `${remoteHome}/.copilot`
   const configPath = `${configDir}/config.json`
   const raw = await readRemoteTextFile(fsProvider, configPath)
+  if (raw === null) {
+    return
+  }
   let config: Record<string, unknown> = {}
   if (raw.trim()) {
     try {
@@ -143,6 +199,51 @@ async function markRemoteCopilotFolderTrusted(
     return
   }
   config.trustedFolders = [...existing.filter((entry) => typeof entry === 'string'), workspacePath]
+  await fsProvider.createDir(configDir)
+  await fsProvider.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`)
+}
+
+// Why: mirrors the local preset — qodercli reads `permissions.trustDirectories`
+// from ~/.qoder/settings.json before showing its first-launch trust menu.
+async function markRemoteQoderFolderTrusted(
+  fsProvider: IFilesystemProvider,
+  remoteHome: string,
+  workspacePath: string
+): Promise<void> {
+  const configDir = `${remoteHome}/.qoder`
+  const configPath = `${configDir}/settings.json`
+  const raw = await readRemoteTextFile(fsProvider, configPath)
+  if (raw === null) {
+    return
+  }
+  let config: Record<string, unknown> = {}
+  if (raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (!isRecord(parsed)) {
+        return
+      }
+      config = parsed
+    } catch {
+      return
+    }
+  }
+  if ('permissions' in config && !isRecord(config.permissions)) {
+    return
+  }
+  const permissions = isRecord(config.permissions) ? config.permissions : {}
+  if ('trustDirectories' in permissions && !Array.isArray(permissions.trustDirectories)) {
+    return
+  }
+  const existing = Array.isArray(permissions.trustDirectories) ? permissions.trustDirectories : []
+  if (!existing.every((entry) => typeof entry === 'string')) {
+    return
+  }
+  if (existing.includes(workspacePath)) {
+    return
+  }
+  permissions.trustDirectories = [...existing, workspacePath]
+  config.permissions = permissions
   await fsProvider.createDir(configDir)
   await fsProvider.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`)
 }

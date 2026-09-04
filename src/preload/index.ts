@@ -2206,7 +2206,7 @@ const api = {
 
   agentTrust: {
     markTrusted: (args: {
-      preset: 'cursor' | 'copilot' | 'codex'
+      preset: 'cursor' | 'copilot' | 'codex' | 'qoder'
       workspacePath: string
       connectionId?: string
     }): Promise<void> => ipcRenderer.invoke('agentTrust:markTrusted', args)

@@ -17,6 +17,10 @@ describe('tui agent permissions', () => {
     ).toBe('yolo')
   })
 
+  it('uses Qoder’s supported explicit permission-bypass flag', () => {
+    expect(YOLO_TUI_AGENT_ARGS.qoder).toBe('--dangerously-skip-permissions')
+  })
+
   it('recognizes an empty profile as manual', () => {
     expect(resolveAgentPermissionModeSummary({ agentDefaultArgs: {}, agentDefaultEnv: {} })).toBe(
       'manual'
